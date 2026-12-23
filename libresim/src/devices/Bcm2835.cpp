@@ -8,6 +8,7 @@
 #include "MmioHost.hpp"
 
 #include <cassert>
+#include <cstdlib>
 #include <ios>
 #include <sstream>
 
@@ -262,10 +263,18 @@ void Bcm2835::initialize(Log *log, Memory *memory) {
 	if (data == NULL) {
 		data = new uint8_t[MEMORY_SIZE];
 	}
+	// VC4EMUL_L2=1: the 0x80000000 alias is memory of its own, as the
+	// L2 cache the bootcode runs in before SDRAM is up (rpi-open-firmware
+	// bootcode tests SDRAM at 0xc0000000, which would otherwise overwrite
+	// its own code)
+	const char *l2 = getenv("VC4EMUL_L2");
+	uint8_t *l2data = NULL;
+	if (l2 && *l2 && *l2 != '0')
+		l2data = new uint8_t[MEMORY_SIZE]();
 	for (unsigned int i = 0; i < 4; i++) {
 		uint32_t start = i * 0x40000000;
-		// TODO
-		this->memory[i] = new RamArea(data, start, start + MEMORY_SIZE);
+		this->memory[i] = new RamArea(i == 2 && l2data ? l2data : data,
+				start, start + MEMORY_SIZE);
 		memory->registerArea(this->memory[i]);
 		log->info("bcm2835", "Added DRAM (0x%08x to 0x%08x).", start,
 				start + MEMORY_SIZE);

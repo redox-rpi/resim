@@ -28,6 +28,16 @@ Status of all sources redox-rpi uses: rpi-open-firmware
   were missing. GCC code now runs without `-fno-jump-tables`.
 - `VC4EMUL_COUNT=1` prints the executed instructions at exit;
   `VC4EMUL_PROF=file` writes a histogram of pc values.
+- Booting rpi-open-firmware's bootcode (tinycc `tests/vc4/boot-sim.sh`
+  compares GCC's and vc4-tcc's build): the PL011 UART0 (output; input
+  from stdin with `VC4EMUL_STDIN=1`, the run ends when the firmware asks
+  for input after the end of stdin), the system timer counter (one
+  microsecond per read), `VC4EMUL_L2=1` (the 0x80000000 alias is memory
+  of its own, as the L2 the bootcode runs in), `VC4EMUL_MMIO=toggle`
+  (registers without a model read 0, ~0, 0, ... so waits for a status
+  bit end), `VC4EMUL_MMIO_FIXED=file` (lines "address value": fixed
+  register values) and `VC4EMUL_MAX=n` (stop after about n instructions,
+  exit status 3).
 - Builds with current g++ and CMake 4.
 
 Known gaps: no `ldsb` (signed byte load), no vector (VRF) instructions,

@@ -33,6 +33,13 @@ const uintptr_t AUX_MU_CNTL_REG = 0x215060;
 const uintptr_t AUX_MU_STAT_REG = 0x215064;
 const uintptr_t AUX_MU_BAUD_REG = 0x215068;
 
+/* PL011 UART0: output only (rpi-open-firmware prints here) */
+const uintptr_t UART0_DR = 0x201000;
+const uintptr_t UART0_FR = 0x201018;
+
+const uintptr_t ST_CLO = 0x003004;
+const uintptr_t ST_CHI = 0x003008;
+
 const uintptr_t MMIO_BASE = 0x7e000000;
 
 MmioHost::MmioHost(Log *log) {
@@ -45,6 +52,27 @@ MmioHost::MmioHost(Log *log) {
 	aux.mini_uart.baud_reg = 0;
 	
 	this->log = log;
+	const char *m = getenv("VC4EMUL_MMIO");
+	toggle = m && !strcmp(m, "toggle");
+	const char *in = getenv("VC4EMUL_STDIN");
+	stdin_in = in && *in && *in != '0';
+	/* VC4EMUL_MMIO_FIXED=file: lines "address value" (hex, bus
+	   addresses 0x7exxxxxx); reads of such a register without a model
+	   give that value, e.g. a status register's "done" */
+	const char *fx = getenv("VC4EMUL_MMIO_FIXED");
+	if (fx) {
+		FILE *in = fopen(fx, "r");
+		if (!in)
+			throw std::runtime_error("VC4EMUL_MMIO_FIXED: cannot read the file");
+		char line[256];
+		while (fgets(line, sizeof line, in)) {
+			unsigned long a, v;
+			if (line[0] == '#' || sscanf(line, "%lx %lx", &a, &v) != 2)
+				continue;
+			fixed[a - MMIO_BASE] = (uint32_t)v;
+		}
+		fclose(in);
+	}
 }
 
 MmioHost::~MmioHost() {
@@ -80,6 +108,11 @@ void MmioHost::executeWrite(uintptr_t address,
 		case AUX_MU_CNTL_REG:
 		case AUX_MU_STAT_REG:
 		case AUX_MU_BAUD_REG:
+			break;
+
+		case UART0_DR:
+			if ((value & 0xff) != '\r')
+				putchar(value & 0xff);
 			break;
 
 		case AUX_MU_IO_REG:
@@ -132,7 +165,46 @@ uint64_t MmioHost::executeRead(uintptr_t address,
 			break;
 		case AUX_MU_IO_REG:
 			break;
+		case UART0_FR:
+			/* TX FIFO empty; RX FIFO empty unless VC4EMUL_STDIN=1
+			   and stdin has a byte left (read on demand, so input
+			   comes through a pipe as the firmware asks for it) */
+			value = 0x80;
+			if (stdin_in && rx < 0 && (fflush(stdout),
+			    (rx = getchar()) < 0)) {
+				/* the firmware waits for input after the end of
+				   stdin: every command has run, stop here */
+				fprintf(stderr, "VC4EMUL_STDIN: end of input\n");
+				exit(0);
+			}
+			if (rx < 0)
+				value |= 0x10;
+			break;
+		case UART0_DR:
+			if (rx >= 0)
+				value = (uint32_t)rx, rx = -1;
+			break;
+		/* the 1 MHz system timer: one microsecond per read, so that
+		   firmware delay loops end (no relation to simulated time) */
+		case ST_CLO:
+			value = (uint32_t)++timer_us;
+			break;
+		case ST_CHI:
+			value = (uint32_t)(timer_us >> 32);
+			break;
 		default:
+			/* VC4EMUL_MMIO=toggle: a register without a model reads
+			   0, then all ones, then 0, ... (per address), so that a
+			   wait for a status bit, set or clear, ends; firmware
+			   boots run through to their output (a boot check that
+			   compares two builds, not a model of the chip) */
+			if (fixed.count(offset)) {
+				value = fixed[offset];
+			} else if (toggle) {
+				uint32_t &t = toggled[offset];
+				value = t;
+				t = ~t;
+			}
 			log->debug ("mmio", "Unknown MMIO address %08x",
 				    (int) offset);
 	}

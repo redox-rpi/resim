@@ -26,6 +26,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include <string>
 #include <cstdint>
+#include <map>
 
 class MmioHost {
 public:
@@ -51,6 +52,12 @@ public:
 	}
 private:
 	Log *log;
+	uint64_t timer_us = 0;
+	bool toggle;
+	bool stdin_in;
+	int rx = -1;
+	std::map<uintptr_t, uint32_t> toggled;
+	std::map<uintptr_t, uint32_t> fixed;
 
 	struct {
 		uint32_t enables;

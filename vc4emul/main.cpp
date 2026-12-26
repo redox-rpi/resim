@@ -189,18 +189,27 @@ int main(int argc, char **argv) {
 	// Start the simulation
 	log.info("", "Starting the simulation...");
 	std::atexit(print_steps);
+	// VC4EMUL_MAX=n: stop after about n instructions, print the pc and
+	// exit with status 3 (a boot check: firmware that waits on hardware
+	// the simulator does not model never ends by itself)
+	const char *maxs = getenv("VC4EMUL_MAX");
+	unsigned long long max = maxs ? strtoull(maxs, NULL, 0) : 0;
 	try {
 		if (getenv("VC4EMUL_PROF")) {
-			while (true) {
+			while (!max || steps < max) {
 				prof[(uint32_t)processor->getRegister("pc")]++;
 				processor->run(1);
 				steps++;
 			}
 		}
-		while (true) {
+		while (!max || steps < max) {
 			processor->run(100);
 			steps += 100;
 		}
+		std::cout.flush();
+		fprintf(stderr, "VC4EMUL_MAX: stopped after %llu instructions at pc %08x\n",
+			steps, (unsigned)processor->getRegister("pc"));
+		exit(3);
 	} catch (const std::exception &e) {
 		print_steps(); steps = 0;
 		std::cerr << "Exception: " << e.what() << std::endl;
